@@ -34,8 +34,36 @@ To run a workflow, you need to provide the following Docker images:
 #### Preparing container images
 You can find examples of Dockerfiles for worker and data containers in workflow repositories: [Montage](https://github.com/hyperflow-wms/montage-workflow), [Montage2](https://github.com/hyperflow-wms/montage2-workflow), [Soykb](https://github.com/hyperflow-wms/soykb-workflow). You can prepare your data containers and generate workflow graphs using workflow generators provided in some workflow repositories. 
 
-#### Running without data container
-To run the workflow without data container, you can set up an empty container and upload workflow data there before running the workflow. More instructions coming soon...
+#### Choosing the input: data image or data set
+The input of a run comes from a data image or from a *data set*: files at a web address that everybody can read without a key. Two values of the `hyperflow-run` chart select the source:
+
+| `hyperflow-nfs-data.enabled` | `hyperflow-engine.inputData.dataset` | Result |
+|---|---|---|
+| `true` (default) | empty (default) | the data image is copied to the volume |
+| `false` | address of a data set | the data set is fetched to the volume |
+| `true` | address of a data set | `helm install` and `helm upgrade` stop with an error |
+| `false` | empty | nothing is copied; put the input on the volume by hand, for example with `kubectl cp` |
+
+The address of a data set has the form `https://s3p.cloud.cyfronet.pl/hyperflow-datasets/<name>/<version>`. For example, these values fetch a Montage workflow of 757 tasks:
+```yaml
+hyperflow-nfs-data:
+  enabled: false
+hyperflow-engine:
+  inputData:
+    dataset: https://s3p.cloud.cyfronet.pl/hyperflow-datasets/montage/rho-oph-2mass-0.1deg/v1
+```
+
+* Switch the data image off with `hyperflow-nfs-data.enabled`. The line `wf-input-data-from-docker` at the top of the chart's `values.yaml` has no effect from another values file or with `--set`.
+* The engine waits for a data set. The init container `fetch-dataset` of the engine pod runs `hflow fetch`, and the engine starts only when all files are there and their checksums are right. Kubernetes repeats a failed fetch; `kubectl logs deployment/hyperflow-engine -c fetch-dataset` shows the error. The engine image must have the command `hflow fetch`.
+* The engine does not wait for a data image. The Job `nfs-data` copies it while the engine starts, so run the workflow only after that Job has completed.
+* To change the source, use an empty volume or another `folder` (see below). With worker pools, only an empty volume works. `hflow fetch` stops with an error and changes nothing if the folder holds any other `workflow.json`. If the folder already holds the complete data set, nothing is downloaded again.
+
+To use one data set for several runs, set `hyperflow-engine.inputData.folder`, for example to `input`. The data set is then fetched to `/work_dir/input`, and you start each run by hand in its own copy of that folder:
+```
+kubectl exec deployment/hyperflow-engine -c hyperflow -- sh -c \
+  'mkdir /work_dir/run1 && cp -r /work_dir/input/. /work_dir/run1/ && cd /work_dir/run1 && hflow run workflow.json'
+```
+[Worker pools](docs/worker-pools.md) work only in `/work_dir` itself, so a run in a subfolder starts all its tasks as Kubernetes Jobs. To use worker pools, leave `folder` empty and run the workflow in `/work_dir`.
 
 
 #### Ready-to-use images
@@ -163,7 +191,7 @@ hflow run .
 
 To run a different workflow, change two container images in two lines on top of the `hyperflow-run/charts/values.yaml` file:
 * Worker image: `wf-worker-image: &wf-worker-image hyperflowwms/montage2-worker:je-1.3.2`
-* Data image: `wf-input-data-image: &wf-data-image hyperflowwms/montage2-workflow-data:montage2-2mass-025-latest`
+* Data image: `wf-input-data-image: &wf-data-image hyperflowwms/montage2-workflow-data:montage2-2mass-3.0-latest`
 
 ### Advanced: autoscalable worker pools
 Besides the default one-Kubernetes-Job-per-task execution model, HyperFlow supports an autoscalable **worker pools** model (KEDA-driven, queue-length-based scaling) for the most numerous task types. See [docs/worker-pools.md](docs/worker-pools.md) for how it works and how to run it.

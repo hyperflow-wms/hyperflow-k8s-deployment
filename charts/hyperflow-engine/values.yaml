@@ -1,5 +1,13 @@
 resources: {}
 
+# A data set to fetch before the engine starts. The engine image must have the
+# command `hflow fetch`.
+inputData:
+  dataset: "" # address of the data set; empty: nothing is fetched
+  # Subfolder of /work_dir to fetch it into, for runs started by hand. Put the
+  # name in quotes if YAML could read it as a number or as yes or no.
+  folder: ""
+
 volumes:
 - name: config-map
   configMap:
