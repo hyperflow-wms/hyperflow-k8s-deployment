@@ -37,6 +37,11 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
+# The packed subcharts are not in git and can be older than their sources. An
+# old engine chart would make every service account a cluster administrator.
+echo "==> Rebuilding the packed subcharts of hyperflow-run"
+$H dependency build charts/hyperflow-run
+
 echo "==> Labelling nodes"
 $K label node "$MASTER_NODE" hyperflow-wms/nodepool=hfmaster --overwrite
 for n in $WORKER_NODES; do

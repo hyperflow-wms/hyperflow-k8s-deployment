@@ -111,15 +111,18 @@ Note that all job variables have default values which will be used if not overri
 
 There are several details you should know before installing Hyperflow on your cluster:
 
-#### Cluster role bindings
-To allow the HyperFlow Engine Pod to create new Pods, you need to grant admin access to its service account. For now the workaround is to grant super-user access to all service accounts cluster-wide: 
-```
-kubectl create clusterrolebinding serviceaccounts-cluster-admin \
---clusterrole=cluster-admin \
---group=system:serviceaccounts
-```
+#### Rights of the HyperFlow pods
+The engine runs under a service account of its own, `hyperflow-engine`. The account has two rights, both only in the namespace of the release:
+* to create Jobs, which run the workflow tasks;
+* to list and watch Pods, which the engine does when its admission controller is on (`HF_VAR_ADMISSION_CONTROLLER=1`).
 
-This is included in `hyperflow-engine` chart and is applied automatically when it is installed.
+The `hyperflow-engine` chart creates the account, its Role and its RoleBinding. The charts give no rights to the other Pods of a workflow run, such as Redis and the workflow tasks.
+
+Anyone who can create Jobs in a namespace can start a Pod there under any service account of that namespace, so with `hyperflow-ops` and its worker pools in the same namespace as the engine, also under the accounts of KEDA and Prometheus.
+
+If a workflow creates its Jobs in another namespace (job variable `k8sNamespace`), the engine needs the right to create Jobs there. It needs the right to list and watch Pods only where the admission controller watches them, which is the namespace and cluster of the first Job that the engine creates (see [two clusters](#configuration-of-two-kubernetes-clusters)). The chart gives no rights in another namespace: create a Role and a RoleBinding for the account there by hand.
+
+The [worker pool](docs/worker-pools.md) operator has an account and roles of its own, which the `hyperflow-worker-pool-operator` chart creates. According to its source code, these rights are enough, except on a cluster with the admission plugin `OwnerReferencesPermissionEnforcement` (off by default in Kubernetes, on by default in OpenShift): there the operator also needs `update` on `workerpools/finalizers`, which the chart does not give. This has not been tried on a cluster: the operator has not been run without a cluster-wide binding that gives every service account full rights.
 
 #### Node labels
 HyperFlow Kubernetes resources use the following [`node selectors`](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector):
@@ -195,6 +198,29 @@ To run a different workflow, change two container images in two lines on top of 
 * Data image: `wf-input-data-image: &wf-data-image hyperflowwms/montage2-workflow-data:montage2-2mass-3.0-latest`
 
 `helm upgrade` fails if it changes the data image of an installed release, because Kubernetes does not allow changes to the Job `nfs-data`, not even after it has finished. This also happens when a newer version of the chart has another default data image. Uninstall the release or delete that Job first, and use an empty volume.
+
+### Upgrading an installed release
+Every release installed with an earlier version of the `hyperflow-engine` chart has a ClusterRoleBinding, `serviceaccounts-cluster-admin-<release>`. While one of these bindings exists, every service account of the cluster is a cluster administrator. To upgrade such a release:
+- Rebuild the subchart archives first with `./sync-chart-deps.sh`. An old archive of the engine chart still has the binding.
+- If the data image changes, also through a new default (see above), the upgrade fails at the Job `nfs-data`. Either keep the installed image (`hyperflow-nfs-data.workflow.image`), or delete the Job before the upgrade. In the second case the new Job copies its data over the files on the volume. To delete the Job:
+```
+kubectl delete job nfs-data -n <namespace>
+```
+- Upgrade when no workflow is running, because the upgrade replaces the engine Pod. Helm deletes the binding last, so a failed upgrade can leave it in place.
+- Image pull secrets and annotations (for example for a cloud identity) of the account `default` do not reach the new engine Pod. Add them to its account, `hyperflow-engine`, after the upgrade. Then delete the Pod, so that a new one starts with them.
+
+Once the binding is gone, other programs that relied on it fail with "forbidden" errors and need a role of their own.
+
+First upgrade every such release, because each upgrade deletes its own binding. Then list the bindings that are left. This needs the right to list ClusterRoleBindings:
+```
+kubectl get clusterrolebindings -o wide | grep 'ClusterRole/cluster-admin ' | grep -E 'system:serviceaccounts([, ]|$)'
+```
+Delete each one with `kubectl delete clusterrolebinding <name>`. A binding can be left because:
+- You created it by hand, as an earlier version of this README said (`serviceaccounts-cluster-admin`). With [two clusters](#configuration-of-two-kubernetes-clusters), check the public cluster too. Before you delete it there, create the Role and the RoleBinding from that section, and the second pair if the admission controller is on.
+- Its release no longer exists, for example because its namespace was deleted.
+- The Helm user had no right to delete it. The upgrade succeeds all the same, and Helm reports this only with `--debug`.
+- `helm rollback` to an earlier revision created it again. Upgrade that release again instead.
+- The old `hyperflow-standalone-autoscaler` chart is installed (`serviceaccounts-autoscaler-cluster-admin`). Uninstall its release instead: `helm uninstall <release> -n <namespace>`.
 
 ### Advanced: autoscalable worker pools
 Besides the default one-Kubernetes-Job-per-task execution model, HyperFlow supports an autoscalable **worker pools** model (KEDA-driven, queue-length-based scaling) for the most numerous task types. See [docs/worker-pools.md](docs/worker-pools.md) for how it works and how to run it.
@@ -301,8 +327,21 @@ to generate kubeconfig which can be used in private cluster.
 ```
 helm upgrade -i juicefs-csi-driver juicefs-csi-driver/juicefs-csi-driver --values values/cluster/juicefs.yaml -n kube-system
 helm upgrade -i juicefs-pv charts/juicefs-pv --values values/cluster/juicefs-pv.yaml
-kubectl create clusterrolebinding serviceaccounts-cluster-admin --clusterrole=cluster-admin --group=system:serviceaccounts
 ```
+- Still in the public cluster, allow the account in the generated kubeconfig to create Jobs:
+```
+kubectl create role hyperflow-engine --verb=create --resource=jobs.batch -n <job namespace>
+kubectl create rolebinding hyperflow-engine --role=hyperflow-engine --serviceaccount=<account namespace>:<account> -n <job namespace>
+```
+`<job namespace>` is the namespace in the public cluster where the engine creates the Jobs. It must exist there. It has the same name as the engine's namespace in the private cluster (the chart sets `HF_VAR_NAMESPACE` to it), unless the job variable `k8sNamespace` names another one. `<account>` and `<account namespace>` are the service account in the kubeconfig and the namespace of that account.
+
+- If the engine's admission controller is on (`HF_VAR_ADMISSION_CONTROLLER=1`), also allow this account to list and watch Pods:
+```
+kubectl create role hyperflow-engine-pods --verb=list,watch --resource=pods -n <job namespace>
+kubectl create rolebinding hyperflow-engine-pods --role=hyperflow-engine-pods --serviceaccount=<account namespace>:<account> -n <job namespace>
+```
+The engine lists and watches Pods in the cluster and namespace of the first Job that it creates. If that is the public cluster and the account does not have these rights, the engine creates no Job.
+
 Next, you can use [hflow-tools](https://github.com/hyperflow-wms/hflow-tools#hflow-metis) to partition a workflow.
 
 

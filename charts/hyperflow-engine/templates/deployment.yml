@@ -23,6 +23,12 @@ spec:
         name: hyperflow-engine
         component: hyperflow-engine
     spec:
+      serviceAccountName: hyperflow-engine
+      # Kubernetes copies the account's name to this older field, and back when
+      # serviceAccountName is empty. Helm removes only fields that the chart
+      # sets, so without this line a rollback to a version without the account
+      # would leave the name of the deleted account here.
+      serviceAccount: hyperflow-engine
       {{- if or (.Values.inputData).dataset .Values.initContainers.enabled }}
       initContainers:
         {{- if (.Values.inputData).dataset }}
