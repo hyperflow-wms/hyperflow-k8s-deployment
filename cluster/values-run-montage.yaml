@@ -1,6 +1,5 @@
-# hyperflow-run for a Montage test run on alice-k8s-datalake, in namespace
-# hyperflow-devel. alice-k8s-datalake is a vcluster: its pods run on a shared
-# host cluster, whose rules (LimitRange, 400 pod objects, scheduler) apply.
+# hyperflow-run for a Montage test run in namespace hyperflow-devel, on a
+# cluster that is shared with other projects.
 #
 # The workflow is Montage 2 at 0.25 degrees in three bands: 619 tasks
 # (90 mProject, 423 mDiffFit, 3 mConcatFit, 3 mBgModel, 90 mBackground,
@@ -10,11 +9,12 @@
 #
 # Every task runs as its own Job (k8sCommand); worker pools are off. The
 # engine has no limit of its own on concurrent Jobs, and up to 423 mDiffFit
-# tasks become ready together, while the host allows 400 pod objects in
-# total, shared with other projects. Create a ResourceQuota before a run and
-# delete it afterwards. `pods` bounds the pods that have not finished;
-# `count/pods` bounds all pod objects, finished ones included, which the
-# host's limit counts until the 5 s TTL deletes their Job:
+# tasks become ready together, on a cluster that other projects use too.
+# Create a ResourceQuota before a run and delete it afterwards. `pods` counts
+# the pods in the namespace that have not finished. `count/pods` counts all
+# pod objects there, also that of a finished task until the 5 s TTL deletes
+# its Job. A cluster can have a limit on pod objects of its own; `count/pods`
+# has to stay below it:
 #
 #   kubectl create quota montage-pods -n hyperflow-devel --hard=pods=100,count/pods=200
 #
@@ -88,23 +88,23 @@ hyperflow-nfs-data:
   nodeSelector: null
 
 # The claim named `nfs` is created by cluster/montage-devel-prereqs.yaml with
-# storage class nfs-xattr. This subchart hardcodes `storageClassName: "nfs"`
-# (nfs-ganesha on this cluster); see cluster/00-prereqs.yaml for why that
-# class fails under concurrent writes.
+# storage class nfs-xattr. This subchart hardcodes `storageClassName: "nfs"`.
+# Where that class is served by nfs-ganesha, it can fail under concurrent
+# writes; cluster/00-prereqs.yaml explains why.
 hyperflow-nfs-volume:
   enabled: false
 
-# No node on this cluster carries a hyperflow-wms/nodepool label, so no pod
-# gets that selector; the host scheduler places them.
+# No pod gets the chart's hyperflow-wms/nodepool node selector, so the nodes
+# need no such label.
 redis:
   nodeSelector: null
 
 hyperflow-engine:
   nodeSelector: null
 
-  # A host LimitRange caps the CPU limit/request ratio at 4 and every
-  # container at 1Gi of memory; containers without limits get a default
-  # 1-CPU limit. Explicit limits keep both containers inside those rules.
+  # Both containers of the engine pod have explicit limits, because a
+  # LimitRange in the namespace can set default limits for a container without
+  # them. It can also cap the limits and their ratio to the requests.
   resources:
     requests:
       cpu: 500m
@@ -177,10 +177,10 @@ hyperflow-engine:
   # The chart's job template with these changes:
   # - backoffLimit from the engine (HF_VAR_BACKOFF_LIMIT, 0 in the chart), so
   #   Kubernetes does not run a failed task again behind the engine's back;
-  # - finished Jobs, and their pods, deleted 5 s after they end: the host
-  #   counts finished pods against its limit of 400 pod objects;
-  # - explicit limits of 400m CPU (4 times the request, the host's largest
-  #   ratio) and 1Gi of memory, so 100 task pods hold 40 CPU of limits;
+  # - finished Jobs, and their pods, deleted 5 s after they end: finished pods
+  #   count against `count/pods` in the quota;
+  # - explicit limits of 400m CPU (4 times the request) and 1Gi of memory, so
+  #   100 task pods hold 40 CPU of limits;
   # - no hyperflow-wms/nodepool node selector and no unused emptyDir volume.
   configMap:
     data:

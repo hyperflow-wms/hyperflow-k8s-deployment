@@ -1,0 +1,44 @@
+# A Montage test run of 757 tasks whose input is fetched from a workflow
+# package instead of copied from a data image. The package is
+# rho-oph-2mass-0.1deg of https://github.com/hyperflow-wms/montage2-workflow.
+#
+# Used on top of values-run-montage.yaml, which sets everything else. The
+# header of that file describes what a run needs (the claim and Role from
+# cluster/montage-devel-prereqs.yaml, and the quota) and the cleanup. The
+# prerequisites file and the commands there name the namespace
+# hyperflow-devel, and the claim names the storage class nfs-xattr; change
+# them where yours differ. Those commands name no context: add --context
+# <context> for kubectl, --kube-context for helm.
+#
+#   helm dependency build charts/hyperflow-run
+#   helm install hf-montage charts/hyperflow-run \
+#     -n <namespace> --kube-context <context> \
+#     -f cluster/values-run-montage.yaml \
+#     -f cluster/values-run-montage-package.yaml \
+#     --post-renderer cluster/drop-cluster-role-binding.py \
+#     --wait --timeout 15m
+#
+# The engine pod first fetches the package to /work_dir/input, with its 150
+# images (220 MB), which come from a copy in S3. The engine then idles, and
+# each run is started by hand in its own copy, which grows to 2.9 GB:
+#
+#   kubectl exec -n <namespace> --context <context> deploy/hyperflow-engine -c hyperflow -- \
+#     sh -c 'mkdir /work_dir/run1 && cp -r /work_dir/input/. /work_dir/run1/ && cd /work_dir/run1 && hflow run workflow.json'
+
+hyperflow-nfs-data:
+  enabled: false
+
+hyperflow-engine:
+  inputData:
+    dataset: https://raw.githubusercontent.com/hyperflow-wms/montage2-workflow/e3ce3c94e50bad8a31e0cbab0ec9cb2aeae419fd/workflows/rho-oph-2mass-0.1deg
+    folder: input
+
+  containers:
+    hyperflow:
+      # Fetching a package needs engine v1.14.0 or later.
+      image: hyperflowwms/hyperflow:v1.14.0
+
+    worker:
+      # The image that the package names: Montage 6.0 tools and
+      # @hyperflow/job-executor 1.4.3.
+      image: hyperflowwms/montage-worker:6.0-je1.4.3@sha256:f2256a1f197170b1a2a0ffe33d333dca43051fffaaae6fd1f428394971ef6f68

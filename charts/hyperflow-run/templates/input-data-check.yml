@@ -1,9 +1,9 @@
 {{- /*
 A run takes its input from one source. With both switched on, the Job that
-copies the data image and the init container that fetches the data set would
-write to the same folder at the same time. This file renders nothing.
+copies the data image and the init container that fetches the workflow package
+would write to the same folder at the same time. This file renders nothing.
 .Subcharts holds only the subcharts that are switched on.
 */}}
 {{- if and (index .Subcharts "hyperflow-nfs-data") ((index .Values "hyperflow-engine").inputData).dataset }}
-{{- fail "both hyperflow-nfs-data.enabled and hyperflow-engine.inputData.dataset are set, but a run takes its input from one source: set hyperflow-nfs-data.enabled to false to fetch the data set, or leave hyperflow-engine.inputData.dataset empty to copy the data image" }}
+{{- fail "both hyperflow-nfs-data.enabled and hyperflow-engine.inputData.dataset are set, but a run takes its input from one source: set hyperflow-nfs-data.enabled to false to fetch the workflow package, or leave hyperflow-engine.inputData.dataset empty to copy the data image" }}
 {{- end }}

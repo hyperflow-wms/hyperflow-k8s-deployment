@@ -14,7 +14,7 @@ kind create cluster --config local/kind-config-3n.yaml
 
 ## Preparing the workflow
 ### Workflow graph
-You need to provide the workflow graph as HyperFlow `workflow.json` file. This file needs to be uploaded to the working directory in the HyperFlow engine container (default location: `/work_dir`) before running the workflow. However, there are *workflow data containers* that already contain `workflow.json`, so you don't have to do anything if you use them (see below). 
+You need to provide the workflow graph as HyperFlow `workflow.json` file. This file needs to be uploaded to the working directory in the HyperFlow engine container (default location: `/work_dir`) before running the workflow. However, there are *workflow data containers* and *workflow packages* that already contain `workflow.json`, so you don't have to do anything if you use them (see below). 
 
 
 ### Workflow function
@@ -28,37 +28,38 @@ The value of the `{{function}}` variable can be set via `HF_VAR_function=k8sComm
 ### Configuration of Docker images
 To run a workflow, you need to provide the following Docker images:
 * *Worker image*: contains workflow software and HyperFlow [job executor](https://github.com/hyperflow-wms/hyperflow-job-executor). This image can be set via the `HF_VAR_WORKER_CONTAINER` environment variable in `hyperflow-engine-deployment.yml`. See *Job template configuration* for an alternative way.  
-* *Data image*: contains workflow data which is copied to a shared NFS volume which is the working directory where jobs are run (default `/work_dir`). This image is set in the `workflow-data` container in `nfs-server.yml`.
+* *Data image*: contains workflow data which is copied to a shared NFS volume which is the working directory where jobs are run (default `/work_dir`). This image is set in the `workflow-data` container in `nfs-server.yml`. You don't need it if you use a workflow package (see below).
 
  
 #### Preparing container images
 You can find examples of Dockerfiles for worker and data containers in workflow repositories: [Montage](https://github.com/hyperflow-wms/montage-workflow), [Montage2](https://github.com/hyperflow-wms/montage2-workflow), [Soykb](https://github.com/hyperflow-wms/soykb-workflow). You can prepare your data containers and generate workflow graphs using workflow generators provided in some workflow repositories. 
 
-#### Choosing the input: data image or data set
-The input of a run comes from a data image or from a *data set*: files at a web address that everybody can read without a key. Two values of the `hyperflow-run` chart select the source:
+#### Choosing the input: data image or workflow package
+The input of a run comes from a data image or from a *workflow package*. A package is a folder, for example in git, with `workflow.json`, small files that the tasks read, and a description that lists the input images with their web addresses. The engine's command [`hflow fetch`](https://github.com/hyperflow-wms/hyperflow#fetching-a-workflow-package) gets the package and downloads the images. There are [ready-made packages](https://github.com/hyperflow-wms/montage2-workflow#ready-made-packages) for Montage. Two values of the `hyperflow-run` chart select the source:
 
 | `hyperflow-nfs-data.enabled` | `hyperflow-engine.inputData.dataset` | Result |
 |---|---|---|
 | `true` (default) | empty (default) | the data image is copied to the volume |
-| `false` | address of a data set | the data set is fetched to the volume |
-| `true` | address of a data set | `helm install` and `helm upgrade` stop with an error |
-| `false` | empty | nothing is copied; put the input on the volume by hand, for example with `kubectl cp` |
+| `false` | address of a package | the package and its images are fetched to the volume |
+| `true` | address of a package | `helm install` and `helm upgrade` stop with an error |
+| `false` | empty | nothing is copied; put the input on the volume by hand, for example with `kubectl cp` (see below) |
 
-The address of a data set has the form `https://s3p.cloud.cyfronet.pl/hyperflow-datasets/<name>/<version>`. For example, these values fetch a Montage workflow of 757 tasks:
+The address of a ready-made package has the form `https://raw.githubusercontent.com/hyperflow-wms/montage2-workflow/<commit>/workflows/<name>`. It has to contain a commit or a tag, because the content of a branch can change. The package and its images must be readable without a key. For example, these values fetch a Montage workflow of 757 tasks:
 ```yaml
 hyperflow-nfs-data:
   enabled: false
 hyperflow-engine:
   inputData:
-    dataset: https://s3p.cloud.cyfronet.pl/hyperflow-datasets/montage/rho-oph-2mass-0.1deg/v1
+    dataset: https://raw.githubusercontent.com/hyperflow-wms/montage2-workflow/e3ce3c94e50bad8a31e0cbab0ec9cb2aeae419fd/workflows/rho-oph-2mass-0.1deg
 ```
 
 * Switch the data image off with `hyperflow-nfs-data.enabled`. The line `wf-input-data-from-docker` at the top of the chart's `values.yaml` has no effect from another values file or with `--set`.
-* The engine waits for a data set. The init container `fetch-dataset` of the engine pod runs `hflow fetch`, and the engine starts only when all files are there and their checksums are right. Kubernetes repeats a failed fetch; `kubectl logs deployment/hyperflow-engine -c fetch-dataset` shows the error. The engine image must have the command `hflow fetch`.
+* The engine waits for a package. The init container `fetch-dataset` of the engine pod runs `hflow fetch`, and the engine starts only when all files are there. A downloaded file is checked only if the description has its checksum; images from the DSS archive have none. Kubernetes repeats a failed fetch, which then gets only what is missing; `kubectl logs deployment/hyperflow-engine -c fetch-dataset` shows the error. The engine image must be v1.14.0 or later; earlier versions cannot fetch a package.
 * The engine does not wait for a data image. The Job `nfs-data` copies it while the engine starts, so run the workflow only after that Job has completed.
-* To change the source, use an empty volume or another `folder` (see below). With worker pools, only an empty volume works. `hflow fetch` stops with an error and changes nothing if the folder holds any other `workflow.json`. If the folder already holds the complete data set, nothing is downloaded again.
+* To change the source, or to get a new version of a package, use an empty volume or another `folder` (see below). With worker pools, only an empty volume works. `hflow fetch` does not update a package that is there. It stops with an error and changes nothing if the folder holds a package with another description, or a `workflow.json` without a description, such as from a data image. It stops for an edited `workflow.json` only if the description has its checksum, as in the ready-made packages; otherwise it keeps the file without an error. If the folder already holds the complete package, the images are not downloaded again.
+* To run a package of your own, for example one generated on a laptop, copy it with `kubectl cp <package folder> <engine pod>:/work_dir/my-workflow -c hyperflow`. Then run `hflow fetch /work_dir/my-workflow` in the engine container before you run the workflow there. Use a new name for the target folder: if it exists, `kubectl cp` puts the package into a subfolder of it.
 
-To use one data set for several runs, set `hyperflow-engine.inputData.folder`, for example to `input`. The data set is then fetched to `/work_dir/input`, and you start each run by hand in its own copy of that folder:
+To use one package for several runs, set `hyperflow-engine.inputData.folder`, for example to `input`. The package is then fetched to `/work_dir/input`, and you start each run by hand in its own copy of that folder:
 ```
 kubectl exec deployment/hyperflow-engine -c hyperflow -- sh -c \
   'mkdir /work_dir/run1 && cp -r /work_dir/input/. /work_dir/run1/ && cd /work_dir/run1 && hflow run workflow.json'
