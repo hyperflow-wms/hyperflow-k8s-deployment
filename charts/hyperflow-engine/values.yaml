@@ -4,7 +4,9 @@ resources: {}
 # `hflow fetch` of the engine image (v1.14.0 or later).
 inputData:
   dataset: "" # address of the package; empty: nothing is fetched
-  folder: "" # subfolder of /work_dir to fetch it into, for runs started by hand
+  # Subfolder of /work_dir to fetch it into, for runs started by hand. A name
+  # that is a number needs quotes.
+  folder: ""
 
 volumes:
 - name: config-map

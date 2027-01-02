@@ -1,3 +1,6 @@
+{{- if and (.Values.inputData).dataset .Values.initContainers.enabled .Values.initContainers.dataInjector.enabled }}
+{{- fail "inputData.dataset and initContainers.dataInjector.enabled of the engine chart are both set, but the data injector deletes the files that were fetched to /work_dir: switch one of them off" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,7 +26,7 @@ spec:
       {{- if or (.Values.inputData).dataset .Values.initContainers.enabled }}
       initContainers:
         {{- if (.Values.inputData).dataset }}
-        # First in the list, as the other init containers may use its files.
+        # First in the list, as data-preprocess may use its files.
         - name: fetch-dataset
           image: {{ .Values.containers.hyperflow.image }}
           imagePullPolicy: {{ .Values.containers.hyperflow.imagePullPolicy | default "Always" }}

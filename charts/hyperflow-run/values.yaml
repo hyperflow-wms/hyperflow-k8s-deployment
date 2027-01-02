@@ -107,7 +107,9 @@ hyperflow-engine:
   # `hyperflow-nfs-data.enabled: false`. See "Choosing the input" in README.md.
   inputData:
     dataset: "" # address of the package; empty: nothing is fetched
-    folder: "" # subfolder of /work_dir to fetch it into, for runs started by hand
+    # Subfolder of /work_dir to fetch it into, for runs started by hand. A name
+    # that is a number needs quotes.
+    folder: ""
 
   volumes:
     - name: config-map
