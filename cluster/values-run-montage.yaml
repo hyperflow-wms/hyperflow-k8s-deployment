@@ -25,12 +25,7 @@
 #   helm dependency build charts/hyperflow-run
 #   helm install hf-montage charts/hyperflow-run -n hyperflow-devel \
 #     -f cluster/values-run-montage.yaml \
-#     --post-renderer cluster/drop-cluster-role-binding.py \
 #     --wait --wait-for-jobs --timeout 15m
-#
-# The post-renderer removes the hyperflow-engine subchart's
-# ClusterRoleBinding, which gives cluster-admin to every service account in
-# the cluster; the Role in the prerequisites gives the engine what it needs.
 #
 # The engine idles on start (HF_VAR_DEBUG=1), and each run is started by hand
 # in a new copy of the input, so one release serves several runs; hflow runs
@@ -159,8 +154,7 @@ hyperflow-engine:
       # message.
       image: hyperflowwms/montage-worker:6.0-je1.4.2@sha256:637cd90db3662b7366b00ed4684e40b762ab711aa068626ce09f22521f9c1517
       # The engine container gets these variables (the chart's naming).
-      # Replaces the chart's list, dropping the standalone autoscaler's
-      # address and PORT.
+      # Replaces the chart's list, dropping PORT.
       additionalVariables:
         # The engine idles instead of running the workflow on start.
         - name: HF_VAR_DEBUG

@@ -44,8 +44,6 @@ containers:
         value: "500Mi"
       - name: PORT
         value: "8080"
-      - name: HF_VAR_autoscalerAddress
-        value: 'http://hyperflow-standalone-autoscaler:8080'
       - name: NODE_OPTIONS
         value: "--max-old-space-size=4096"
   tools:

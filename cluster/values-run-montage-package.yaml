@@ -3,7 +3,7 @@
 # rho-oph-2mass-0.1deg of https://github.com/hyperflow-wms/montage2-workflow.
 #
 # Used on top of values-run-montage.yaml, which sets everything else. The
-# header of that file describes what a run needs (the claim and Role from
+# header of that file describes what a run needs (the claim from
 # cluster/montage-devel-prereqs.yaml, and the quota) and the cleanup. The
 # prerequisites file and the commands there name the namespace
 # hyperflow-devel, and the claim names the storage class nfs-xattr; change
@@ -15,7 +15,6 @@
 #     -n <namespace> --kube-context <context> \
 #     -f cluster/values-run-montage.yaml \
 #     -f cluster/values-run-montage-package.yaml \
-#     --post-renderer cluster/drop-cluster-role-binding.py \
 #     --wait --timeout 15m
 #
 # The engine pod first fetches the package to /work_dir/input, with its 150

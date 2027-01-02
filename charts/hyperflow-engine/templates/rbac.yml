@@ -1,0 +1,35 @@
+# The engine's own account and its rights, which hold only in the namespace
+# of the release.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hyperflow-engine
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hyperflow-engine
+rules:
+
+  # The engine creates Jobs to run the workflow's tasks.
+  - apiGroups: ["batch"]
+    resources: [jobs]
+    verbs: [create]
+
+  # Its admission controller (HF_VAR_ADMISSION_CONTROLLER=1) counts pending pods.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hyperflow-engine
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hyperflow-engine
+subjects:
+  - kind: ServiceAccount
+    name: hyperflow-engine
+    namespace: {{ .Release.Namespace | quote }}
