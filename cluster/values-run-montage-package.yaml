@@ -36,7 +36,7 @@ hyperflow-engine:
   containers:
     hyperflow:
       # Fetching a package needs engine v1.14.0 or later.
-      image: hyperflowwms/hyperflow:v1.14.0
+      image: hyperflowwms/hyperflow:v1.14.0@sha256:658be67bd31ae7497eb0528251bfea8ec2c499b3dc5c7c792cc480002762bd6c
 
     worker:
       # The image that the package names: Montage 6.0 tools and
