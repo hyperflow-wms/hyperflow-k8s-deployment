@@ -254,7 +254,7 @@ The Kind cluster uses node labels for pod placement:
 - [Docker](https://docs.docker.com/get-docker/)
 - [Kind](https://kind.sigs.k8s.io/) v0.20+
 - [kubectl](https://kubernetes.io/docs/tasks/tools/)
-- [Helm](https://helm.sh/) v3.0+
+- [Helm](https://helm.sh/) v3.8+
 - [make](https://www.gnu.org/software/make/) (for building HyperFlow)
 
 ## 💡 Tips

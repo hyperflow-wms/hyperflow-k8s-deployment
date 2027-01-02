@@ -1,9 +1,16 @@
+{{- if and (.Values.inputData).dataset .Values.initContainers.enabled .Values.initContainers.dataInjector.enabled }}
+{{- fail "inputData.dataset and initContainers.dataInjector.enabled of the engine chart are both set, but the data injector deletes the files that were fetched to /work_dir: switch one of them off" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: hyperflow-engine
 spec:
   replicas: {{ .Values.replicaCount }}
+  # An upgrade stops the old pod before it starts the new one: two pods must
+  # not write to the same folder on the volume.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: hyperflow
@@ -16,8 +23,25 @@ spec:
         name: hyperflow-engine
         component: hyperflow-engine
     spec:
-      {{- if .Values.initContainers.enabled }}
+      {{- if or (.Values.inputData).dataset .Values.initContainers.enabled }}
       initContainers:
+        {{- if (.Values.inputData).dataset }}
+        # First in the list, as data-preprocess may use its files.
+        - name: fetch-dataset
+          image: {{ .Values.containers.hyperflow.image }}
+          imagePullPolicy: {{ .Values.containers.hyperflow.imagePullPolicy | default "Always" }}
+          {{- with .Values.resources }}
+          resources: {{ . | toYaml | nindent 12 }}
+          {{- end }}
+          command:
+            - hflow
+            - fetch
+            - {{ .Values.inputData.dataset | quote }}
+            - {{ printf "/work_dir/%v" (.Values.inputData.folder | default "") | quote }}
+          volumeMounts:
+          - name: workflow-data
+            mountPath: "/work_dir"
+        {{- end }}
         {{- if and .Values.initContainers.enabled .Values.initContainers.dataInjector.enabled }}
         - name: data-injector
           image: {{ .Values.initContainers.dataInjector.image }}
